@@ -168,9 +168,27 @@ must remain version-blind below `ValidatedLayout`, and must preserve the exact
 `RawExact`/`HeaderNormalized`, duplicate, prefix, and physical traversal
 contracts. It uses safe bounded positional reads; mmap is not introduced.
 
+### Added by the unreleased write iteration (2026-09-19)
+
+Plaintext MDict version 2 writing and MDX editing, behind additive APIs:
+
+- `MdxBuilder`/`MddBuilder` emit UTF-8, UTF-16LE, GBK, GB18030, and Big5
+  dictionaries with none or zlib blocks, configurable block targets, and
+  caller header attributes; `EditSet` + `rebuild_mdx` rebuild an open
+  `MdxFile` with deletions, body replacements, and insertions.
+- One fixed collation orders entries; it is unaudited against the
+  authorized corpus's physical order, and no external-reader acceptance
+  has been claimed yet (recorded open items in `.codex/STATUS.md`).
+- The writer lives under `src/write/` and depends only on `format::common`
+  helpers; `src/edit.rs` is the sole module combining reading and writing.
+- Builders are in-memory by documented design; encryption, LZO, version 1
+  writing, and the spill-based bounded writer are deferred. Design record:
+  `.codex/MDX_WRITER_DESIGN.md`.
+
 ### Still out of scope
 
-Future-major layouts, writing, HTML/style processing, multi-volume discovery,
+Future-major layouts, encrypted/LZO/version-1 **writing**, the spill-based
+bounded writer, HTML/style processing, multi-volume discovery,
 library-owned fuzzy ranking/correction, resource extraction policy, mmap, and
 persistent MDD indexes. Normalized prefix lookup and early-break physical key
 traversal are implemented; completion and edit-distance policy remain with the

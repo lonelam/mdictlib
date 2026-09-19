@@ -13,6 +13,13 @@
 //! MDict wire checksum comparisons are controlled by [`ChecksumPolicy`] and
 //! default to [`ChecksumPolicy::Skip`] for throughput; structural parsing and
 //! decompression validation remain enabled.
+//! Plaintext version 2 dictionaries can be created with [`MdxBuilder`] and
+//! [`MddBuilder`], and existing MDX files can be rebuilt with an [`EditSet`]
+//! applied through [`rebuild_mdx`]. Open version 2 files can also be decoded
+//! and re-encoded wholesale through [`reencode_mdx`] and [`reencode_mdd`]:
+//! every block is decoded and re-emitted with the same structure, so
+//! uncompressed sources come back byte-identical and zlib sources differ
+//! only inside compressed streams.
 //!
 //! # Wire versions
 //!
@@ -30,6 +37,7 @@
 #![warn(clippy::missing_errors_doc)]
 
 mod core;
+mod edit;
 mod error;
 mod format;
 mod index;
@@ -37,12 +45,15 @@ mod limits;
 mod lookup;
 mod mdd;
 mod mdx;
+mod reencode;
 mod types;
+mod write;
 
 #[cfg(fuzzing)]
 #[doc(hidden)]
 pub mod fuzzing;
 
+pub use edit::{EditSet, rebuild_mdx};
 pub use error::{Error, Result};
 pub use index::{
     KEY_INDEX_FORMAT_REVISION, KEY_INDEX_NORMALIZATION_REVISION, KEY_INDEX_PARSER_REVISION,
@@ -52,6 +63,10 @@ pub use index::{
 pub use lookup::{KeyMatchPage, KeyMatches, MatchBasis, MatchMode};
 pub use mdd::{MddFile, MddResource, MddResourceSpan};
 pub use mdx::{MdxEntry, MdxFile};
+pub use reencode::{reencode_mdd, reencode_mdx};
 pub use types::{
     ChecksumPolicy, Header, KeyEntry, KeyOrdinal, Limits, MemoryUsage, OpenOptions, Passcode,
+};
+pub use write::{
+    MddBuilder, MdxBuilder, WriteCompression, WriteEncoding, WriteOptions, WriteSummary,
 };

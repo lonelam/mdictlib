@@ -228,6 +228,26 @@ impl MdictFile {
         &self.layout.header
     }
 
+    /// The underlying byte source, for crate-internal structural work.
+    pub(crate) fn source(&self) -> &FileSource {
+        &self.source
+    }
+
+    /// The validated layout, for crate-internal structural work.
+    pub(crate) fn layout(&self) -> &ValidatedLayout {
+        &self.layout
+    }
+
+    /// The limits this file opened under.
+    pub(crate) fn limits(&self) -> &Limits {
+        &self.limits
+    }
+
+    /// The checksum policy this file opened under.
+    pub(crate) fn checksum_policy(&self) -> ChecksumPolicy {
+        self.checksum_policy
+    }
+
     pub(crate) fn len(&self) -> u64 {
         self.layout.total_entries
     }

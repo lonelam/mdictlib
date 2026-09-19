@@ -1,9 +1,25 @@
 # mdictlib Status
 
-Last updated: 2026-09-18 (v0.2.7 published)
+Last updated: 2026-09-19 (unreleased write iteration on top of 0.2.7)
 
 ## Current Snapshot
 
+- An **unreleased write iteration** (2026-09-19) adds plaintext MDict
+  version 2 writing and MDX read-modify-rebuild editing: `MdxBuilder`,
+  `MddBuilder`, `WriteOptions`/`WriteEncoding`/`WriteCompression`/
+  `WriteSummary` under `src/write/`, plus `EditSet` and `rebuild_mdx` in
+  `src/edit.rs`, with `tests/writer_roundtrip.rs`. It also adds
+  `reencode_mdx`/`reencode_mdd` in `src/reencode.rs`: decode-and-re-encode
+  rewriting that decodes every block of an open version 2 file and re-emits
+  it with the same structure and compression tags, proven byte-identical for
+  uncompressed sources by `tests/reencode.rs` and exercised by
+  `examples/reencode_demo.rs`. Design record:
+  `.codex/MDX_WRITER_DESIGN.md`. Builders hold entries in memory, sort
+  with one fixed collation, and refuse lossy or oversized input with
+  structured errors. Re-encoding refuses version 1, encrypted, and LZO
+  sources; zlib re-compression may differ inside compressed streams by
+  design. The collation has not yet been audited against the authorized
+  corpus's physical order.
 - `0.2.7` adds opt-in `MatchMode::IncludeCaseVariants` to complete and paged MDX
   queries, for both the process locator and persistent indexes. Exact spellings
   precede variants; both groups retain physical order. Existing queries and MDD
@@ -66,6 +82,8 @@ Public root facade:
 
 - `MdxFile`, `MdxEntry`
 - `MddFile`, `MddResource`, `MddResourceSpan`
+- `MdxBuilder`, `MddBuilder`, `EditSet`, `rebuild_mdx`
+- `WriteOptions`, `WriteEncoding`, `WriteCompression`, `WriteSummary`
 - `KeyEntry`, `KeyOrdinal`, `KeyMatches`, `KeyMatchPage`, `MatchBasis`, `MatchMode`
 - `KeyIndex`, `KeyIndexOptions`, `KeyIndexSourceIdentity`, `KeyIndexBuild`,
   `KeyIndexRejection`, and stable key-index revision constants
@@ -92,6 +110,19 @@ Private implementation:
 - `src/format/v2/`: `mod.rs`, `keyword.rs`, `record.rs`, `crypto.rs`
   (version 2 encryption framing).
 - `src/limits.rs`: budget and policy machinery.
+- `src/write/` (unreleased): the v2 writer engine, fixed collation, and the
+  MDX/MDD builder facades. It imports only `format::common` helpers
+  (ADLER32, encoding primitives) and the error surface; it names no wire
+  version module and shares no code with the parser's decode paths.
+- `src/edit.rs` (unreleased): `EditSet` validation and the
+  `MdxFile` → builder rebuild pipeline; the only writer-adjacent module
+  that reads dictionary state.
+- `src/reencode.rs` (unreleased): decode-and-re-encode rewriting. It reads
+  the open file's validated layout, decodes every block through
+  `format::common::compression`, and re-emits the file with mirrored
+  compression tags, verbatim decompressed payloads, and keyword-index rows
+  whose compressed-size fields are rewritten in place. It shares the write
+  module's envelope and integer-emission helpers.
 
 Dependency direction:
 
@@ -244,6 +275,42 @@ version enum in the core, no per-entry branch, and no trait object.
 - Spans retain their originating open file, keep offsets private, and survive
   dropping the original `MddFile` handle.
 - `resources()` is lazy and fused after payload failures.
+
+### Writing (unreleased)
+
+- `MdxBuilder`/`MddBuilder` emit plaintext MDict version 2 files: UTF-8,
+  UTF-16LE, GBK, GB18030, and Big5 text encodings; none or zlib blocks;
+  configurable key/record block byte targets (defaults 32/64 KiB); caller
+  header attributes with builder-owned names refused.
+- One fixed collation orders entries before emission: scalar lowercase
+  fold, ASCII punctuation/space removal for MDX keys only, folded
+  codepoint order, stable insertion order among collation-equal keys. This
+  rule is unaudited against the authorized corpus's physical order, so no
+  external-reader ordering claim is made yet.
+- Blocks never split an entry; every key block carries first/last
+  summaries; record entries concatenate without separators.
+- `rebuild_mdx` applies `EditSet` (delete, replace-body, insert) by
+  physical ordinal and streams the source through a builder; publication
+  over the source is a host rename. In-place mutation does not exist.
+- Builders are in-memory by design in this iteration; entry count, key
+  units, body size, and attribute ceilings are enforced with structured
+  errors, and text encoding is strict (no lossy fallback).
+
+### Decoding and re-encoding (unreleased)
+
+- `reencode_mdx`/`reencode_mdd` decode every key and record block of an
+  open version 2 file and re-emit it: header framing re-encoded from the
+  parsed raw XML, keyword-index rows re-parsed and re-emitted with updated
+  compressed sizes (summary bytes, including creator-normalized spellings
+  and the legacy no-terminator shape, are copied verbatim), decompressed
+  block payloads re-wrapped with their original compression tag, and both
+  the canonical big-endian and legacy little-endian keyword-header
+  checksum spellings mirrored from the source.
+- Uncompressed sources re-encode **byte-identically**; zlib sources may
+  differ inside compressed streams only (deflate output is
+  compressor-specific), and re-encoding is idempotent because the crate's
+  zlib output is deterministic. Version 1 sources, encrypted keyword
+  sections, and LZO blocks are refused with structured errors.
 
 ### Limits and diagnostics
 
@@ -881,6 +948,33 @@ baselines the v1 program must not regress.
   and the GitHub release is published. An independent downstream probe downloaded
   registry `0.2.7` and passed the CROWN expanded/default-query assertions.
 
+## Write Iteration Validation (2026-09-19, Windows, unreleased)
+
+- `cargo fmt --all -- --check`, all-target/all-feature and
+  no-default-feature Clippy with warnings denied, strict rustdoc, and
+  doctests passed.
+- `cargo test --locked --all-targets` and `--all-features`: 26 test
+  binaries passed; only the three explicit private-corpus suites are
+  ignored. Additions: 12 writer unit tests, 8 round-trip tests, 3 edit unit
+  tests, 13 re-encode tests, 3 doctests.
+- `tests/writer_roundtrip.rs` writes every encoding × compression × block
+  target combination and reopens through the public readers, asserting
+  entry counts, physical key order against a test-local independent
+  collation mirror, key/payload streams, `key_at` agreement, duplicate
+  handling, empty dictionaries, and MDD resource bytes.
+- `tests/reencode.rs` proves byte-identity for uncompressed sources across
+  multi-block layouts, all key encodings, creator-normalized summaries,
+  the legacy keyword-index layout, empty dictionaries, MDD, and
+  builder-written files; zlib sources are gated by idempotence plus logical
+  equivalence; version 1, encrypted, and LZO refusals are asserted.
+- `cargo run --example reencode_demo` verified three synthetic samples
+  (uncompressed multi-block MDX, zlib MDX, uncompressed MDD) end to end:
+  full unpack with hashing, re-encode, and byte-identical comparison.
+- The writer's collation remains unaudited against the authorized corpus
+  and no external reader (community or official) has been run against
+  written or re-encoded bytes yet; both are recorded open items, not passed
+  gates.
+
 ## Release Hygiene
 
 - `.github/workflows/ci.yml` exists.
@@ -921,6 +1015,12 @@ baselines the v1 program must not regress.
    host-level handle residency, before assigning cross-machine expectations.
 6. Adopt registry `0.2.7` in AALookup and explicitly enable case variants for
    browsing while preserving primary selection and source-bound navigation.
+7. The write iteration landed unreleased in the working tree (see
+   `.codex/MDX_WRITER_DESIGN.md`). Remaining before any release claim:
+   audit the fixed collation against the authorized corpus's physical key
+   order, run at least one community reader and the official client against
+   written bytes, and decide whether the in-memory builder boundary is
+   acceptable for the intended host or needs the spill-based writer.
 
 ## Known Risks
 

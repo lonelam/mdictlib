@@ -76,6 +76,11 @@ impl MdxEntry {
 }
 
 impl MdxFile {
+    /// The shared core state, for crate-internal structural work.
+    pub(crate) fn core(&self) -> &MdictFile {
+        &self.inner
+    }
+
     /// Opens an MDX file with default options.
     ///
     /// The path may also be a `file://` URL, which is what a mobile file

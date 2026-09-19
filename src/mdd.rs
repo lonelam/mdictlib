@@ -172,6 +172,11 @@ impl MddResourceSpan {
 }
 
 impl MddFile {
+    /// The shared core state, for crate-internal structural work.
+    pub(crate) fn core(&self) -> &MdictFile {
+        &self.inner
+    }
+
     /// Opens an MDD file with default options.
     ///
     /// As with [`MdxFile::open`](crate::MdxFile::open), the path may be a

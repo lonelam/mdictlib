@@ -96,6 +96,83 @@ mdictlib = { version = "0.2.7", features = ["lzo"] }
 raw-exact-first behavior. A `file://` URL is accepted wherever a dictionary path
 is accepted, which is how a mobile file picker names a file.
 
+## Writing And Editing
+
+Plaintext MDict version 2 dictionaries and resource files can be created and
+rebuilt in memory and written to any `std::io::Write` destination. Entries sort
+under one fixed collation before emission, blocks never split an entry, and
+every key block carries binary-search summaries, so the output reopens through
+the same readers used above:
+
+```rust,no_run
+use mdictlib::{EditSet, MdxBuilder, MdxFile, WriteEncoding, WriteOptions, rebuild_mdx};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let options = WriteOptions::new().with_encoding(WriteEncoding::Utf8);
+    let mut builder = MdxBuilder::with_options(options.clone());
+    builder.header_attribute("Title", "My dictionary")?;
+    builder.add_entry("hello", "<p>used as a greeting</p>")?;
+
+    let mut bytes = Vec::new();
+    let summary = builder.finish(&mut bytes)?;
+    println!("wrote {} entries, {} bytes", summary.entries, summary.total_bytes);
+
+    // Editing is read-modify-rebuild: MDict files have no in-place entry
+    // mutation. Deleting, replacing a body, and inserting rebuild a complete
+    // replacement file from an open MdxFile.
+    let source = MdxFile::open("dictionary.mdx")?;
+    let ordinal = source.lookup("hello")?.unwrap().key_entry().ordinal();
+    let mut edits = EditSet::new();
+    edits.replace_body(ordinal, "<p>edited body</p>").insert("new", "<p>added</p>");
+
+    let mut rebuilt = Vec::new();
+    rebuild_mdx(&source, &edits, options, &mut rebuilt)?;
+    Ok(())
+}
+```
+
+`MddBuilder` mirrors the same shape for `.mdd` resources (`add_resource` with
+raw bytes). Unencodable text, NUL inside keys, oversized entries, and reserved
+or duplicate header attributes are refused with structured errors; there is no
+lossy fallback.
+
+## Decoding And Re-Encoding
+
+`reencode_mdx` and `reencode_mdd` decode every block of an open version 2
+file and re-emit the whole file with the same structure and compression tags:
+the header framing is re-encoded from the parsed raw XML, keyword-index rows
+are re-emitted with updated block sizes, and each decompressed block payload
+is re-wrapped unchanged.
+
+Files whose blocks are all uncompressed come back **byte-identical**. Files
+with zlib blocks can differ inside the compressed streams only, because
+deflate output depends on the compressor implementation; keys, payloads,
+order, summaries, and record separators are preserved either way. Version 1
+sources, encrypted keyword sections, and LZO blocks are refused with
+structured errors.
+
+```rust,no_run
+use mdictlib::{MdxFile, reencode_mdx};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let dictionary = MdxFile::open("dictionary.mdx")?;
+    let mut reencoded = Vec::new();
+    let summary = reencode_mdx(&dictionary, &mut reencoded)?;
+    println!("re-encoded {} entries, {} bytes", summary.entries, summary.total_bytes);
+    Ok(())
+}
+```
+
+Run `cargo run --example reencode_demo -- [--dump DIR] path/to/dict.mdx
+path/to/resources.mdd` to unpack arbitrary files, re-encode them, and verify
+the result byte-for-byte against the originals (with a logical-equivalence
+fallback for zlib streams). `--dump DIR` additionally writes the unpacked
+content for debugging: each `.mdx` becomes one MDict-source-format
+`DIR/<stem>.txt` (key, `</>`, definition, `</>` per entry), and each `.mdd`
+becomes a `DIR/<stem>/` directory holding every resource under its resource
+path. Without file arguments the demo builds synthetic samples and verifies
+those.
+
 ## MDX
 
 ```rust,no_run

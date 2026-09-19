@@ -4,6 +4,56 @@ All notable changes are recorded here.
 
 ## [Unreleased]
 
+### Added
+
+- Plaintext MDict version 2 writing: `MdxBuilder` and `MddBuilder` emit
+  `.mdx`/`.mdd` files with UTF-8, UTF-16LE, GBK, GB18030, or Big5 text,
+  none or zlib blocks, configurable key/record block byte targets
+  (defaults 32/64 KiB), and caller header attributes such as `Title` and
+  `Description`. `WriteOptions`, `WriteEncoding`, `WriteCompression`, and
+  `WriteSummary` configure and report writes. Entries sort under one fixed
+  collation (scalar lowercase fold, ASCII punctuation/space removal for MDX
+  keys only, folded codepoint order, stable insertion order among
+  collation-equal keys); blocks never split an entry and every key block
+  carries binary-search summaries.
+- MDX editing by read-modify-rebuild: `EditSet` records deletions, body
+  replacements, and insertions by physical ordinal, and `rebuild_mdx`
+  streams an open `MdxFile` through a builder to emit the replacement
+  file. In-place mutation does not exist; publication over the source is a
+  host rename.
+- `tests/writer_roundtrip.rs` reopens every encoding, compression, and
+  block-target combination through the public readers and checks counts,
+  physical order, payloads, duplicates, and empty dictionaries against an
+  independent expectation mirror.
+- Decode-and-re-encode rewriting: `reencode_mdx` and `reencode_mdd` decode
+  every key and record block of an open version 2 file and re-emit the
+  whole file with the same structure and compression tags. Uncompressed
+  sources come back byte-identical; zlib sources may differ inside
+  compressed streams only (deflate output is compressor-specific), and the
+  operation is idempotent. Keyword-index summary bytes — including
+  creator-normalized spellings and the legacy no-terminator layout — are
+  copied verbatim, and both keyword-header checksum byte orders are
+  mirrored. Version 1 sources, encrypted keyword sections, and LZO blocks
+  are refused with structured errors. `tests/reencode.rs` proves
+  byte-identity across multi-block layouts, key encodings, legacy layouts,
+  empty dictionaries, MDD, and builder-written files; the LZO refusal is
+  asserted with and without the `lzo` feature. `examples/reencode_demo.rs`
+  unpacks arbitrary caller-supplied `.mdx`/`.mdd` files, re-encodes them,
+  and verifies the output byte-for-byte, falling back to a
+  logical-equivalence comparison when zlib streams differ. Its `--dump DIR`
+  option writes the unpacked content for debugging: each `.mdx` as one
+  MDict-source-format TXT, each `.mdd` as a directory of resource files
+  under their resource paths.
+
+### Compatibility And Limits
+
+- Writer input validation is fail-fast and strict: unencodable text, NUL in
+  keys, oversized keys or bodies, and reserved or duplicate header
+  attribute names are refused with structured errors; no lossy fallback
+  exists. Builders hold entries in memory; a spill-based bounded writer is
+  future work. The fixed collation is unaudited against real corpora, so
+  no external-reader ordering claim is made in this release.
+
 ## [0.2.7] - 2026-09-18
 
 ### Added
